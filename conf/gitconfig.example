@@ -1,0 +1,19 @@
+[user]
+	name = YOUR NAME
+	email = you@example.com
+[init]
+	defaultBranch = main
+[pull]
+	rebase = false
+# Network-volume files are often owned by a different UID than the container
+# user (root). This stops `fatal: detected dubious ownership`.
+[safe]
+	directory = *
+[credential "https://github.com"]
+	helper =
+	helper = !/workspace/.local/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !/workspace/.local/bin/gh auth git-credential
+[url "https://github.com/"]
+	insteadOf = git@github.com:

@@ -1,0 +1,5 @@
+startup_message off
+defscrollback 100000
+# Interactive non-login bash so ~/.bashrc (not a login PATH reset) activates myenv
+shell /bin/bash
+termcapinfo xterm* ti@:te@
