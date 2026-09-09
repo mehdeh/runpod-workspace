@@ -7,12 +7,14 @@
 #
 # Exit 0 if the requested checks pass.
 # CPU pod without --require-gpu: OK even when CUDA is unavailable.
+# GPU pod: also checks that this torch wheel contains kernels for the live GPU
+# (Blackwell sm_120 needs cu128+, not a cu124 wheel).
 set -euo pipefail
 
 WS="${WORKSPACE_ROOT:-/workspace}"
 CONDA_ENV_NAME="${RUNPOD_CONDA_ENV:-myenv}"
 MYENV_PY="$WS/miniconda3/envs/$CONDA_ENV_NAME/bin/python"
-EXPECTED_TORCH_PREFIX="${RUNPOD_TORCH_PREFIX:-2.6.0+cu124}"
+EXPECTED_TORCH_PREFIX="${RUNPOD_TORCH_PREFIX:-2.11.0+cu128}"
 
 require_gpu=0
 quick=0
@@ -94,7 +96,7 @@ import sys
 
 require_gpu = os.environ.get("REQUIRE_GPU") == "1"
 gpu_present = os.environ.get("GPU_PRESENT") == "1"
-expected = os.environ.get("EXPECTED_TORCH_PREFIX", "2.6.0+cu124")
+expected = os.environ.get("EXPECTED_TORCH_PREFIX", "2.11.0+cu128")
 
 try:
     import torch
@@ -109,12 +111,64 @@ print(f"cuda available: {torch.cuda.is_available()}")
 if expected and not torch.__version__.startswith(expected):
     print(f"warning: expected torch prefix {expected}; got {torch.__version__}")
 
+def sm_tags(cap):
+    major, minor = cap
+    return (
+        f"sm_{major}{minor}",
+        f"sm_{major}{minor}a",
+        f"compute_{major}{minor}",
+        f"compute_{major}{minor}a",
+    )
+
+def parse_sm(tag):
+    if not tag.startswith("sm_"):
+        return None
+    digits = tag[3:].rstrip("a")
+    if len(digits) < 2 or not digits.isdigit():
+        return None
+    return int(digits[:-1]), int(digits[-1])
+
+def arch_ok(cap, arch_list):
+    names = set(arch_list)
+    if any(tag in names for tag in sm_tags(cap)):
+        return True
+    major, minor = cap
+    for tag in arch_list:
+        parsed = parse_sm(tag)
+        if parsed is None:
+            continue
+        arch_major, arch_minor = parsed
+        # Official wheels omit sm_89; Ada runs sm_86 cubins (same major, minor <= device).
+        if arch_major == major and arch_minor <= minor:
+            return True
+    return False
+
+def mismatch_hint(cap):
+    major, minor = cap
+    sm = f"sm_{major}{minor}"
+    lines = [
+        f"error: GPU {sm} is not in this torch wheel's arch list.",
+        "The volume conda env is shared across pods; the live GPU must match the wheel.",
+    ]
+    if major >= 12:
+        lines.append(
+            "Blackwell (RTX 50 / RTX PRO, sm_12x) needs CUDA 12.8+ kernels (cu128/cu130), not cu124."
+        )
+    lines.append("Fix: bash /workspace/runpod-kit/setup/install-torch.sh")
+    return "\n".join(lines)
+
 if require_gpu or gpu_present:
     if not torch.cuda.is_available():
         print("error: torch.cuda.is_available() is False")
         sys.exit(3)
     n = torch.cuda.device_count()
     print(f"device count: {n}")
+    try:
+        arch_list = list(torch.cuda.get_arch_list())
+    except Exception:
+        arch_list = []
+    if arch_list:
+        print(f"torch arch list: {' '.join(arch_list)}")
     for i in range(n):
         cap = torch.cuda.get_device_capability(i)
         props = torch.cuda.get_device_properties(i)
@@ -122,9 +176,20 @@ if require_gpu or gpu_present:
             f"  [{i}] {torch.cuda.get_device_name(i)} "
             f"(cap {cap[0]}.{cap[1]}, {props.total_memory // (1024**2)} MiB)"
         )
-    x = torch.randn(256, 256, device="cuda")
-    y = x @ x
-    mean = float(y.abs().mean())
+        if arch_list and not arch_ok(cap, arch_list):
+            print(mismatch_hint(cap))
+            sys.exit(4)
+    try:
+        x = torch.randn(256, 256, device="cuda")
+        y = x @ x
+        torch.cuda.synchronize()
+        mean = float(y.abs().mean())
+    except RuntimeError as exc:
+        msg = str(exc)
+        print(f"error: CUDA kernel failed: {msg}")
+        if "no kernel image" in msg.lower() and n:
+            print(mismatch_hint(torch.cuda.get_device_capability(0)))
+        sys.exit(5)
     print(f"matmul ok: shape={tuple(y.shape)} mean_abs={mean:.4f}")
 else:
     print("CPU pod: CUDA not required. torch CPU ops are enough for editing/light work.")

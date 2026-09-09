@@ -13,6 +13,8 @@ at `/workspace`), follow `/workspace/AGENTS.md` if it exists — that file is th
 - Treat `$HOME` as ephemeral; persist credentials in `/workspace/.secrets/`.
 - Never commit `/workspace/.secrets`, `/workspace/.local/bin/gh`, or `miniconda3`.
 - Detect GPU with `nvidia-smi` on **this** pod. Do not assume a GPU model.
+- After a GPU pod is up, run `check-pod.sh --require-gpu`. A `cu124` wheel
+  cannot run Blackwell (`sm_120`); the fix is `setup/install-torch.sh` (`cu128`).
 - CPU pod: CUDA false is success, not a broken env.
 - Long jobs: `tmux` or `screen` **on the pod**. Sessions die if the pod is
   terminated (new GPU size = new pod).
@@ -22,6 +24,7 @@ at `/workspace`), follow `/workspace/AGENTS.md` if it exists — that file is th
 ## Do not
 
 - Put project-specific experiment logic in this kit.
-- `pip install torch` from a random project unless the user asked; the volume
-  env usually already has a CUDA wheel.
+- `pip install torch` from a random project or PyPI default index (that can
+  pull a CPU or `cu124` wheel). Use `setup/install-torch.sh` when the GPU arch
+  check fails.
 - Use Ferdowsi / other old hosts unless the volume `AGENTS.md` says so.

@@ -90,12 +90,20 @@ After that:
   inside them. `~/.tmux.conf` / `~/.screenrc` start interactive bash so bashrc runs.
 - CPU pod: edit, git, light Python. `torch.cuda.is_available()` is False; that
   is expected.
-- GPU pod (any size): `bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu`
+- GPU pod (any size): `bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu`.
+  That check also verifies the **live GPU architecture** against the torch wheel
+  (Blackwell `sm_120` needs `cu128+`, not a `cu124` wheel).
 
 ```bash
 bash /workspace/runpod-kit/setup/check-pod.sh
 bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu
 bash /workspace/runpod-kit/setup/check-gpu.sh
+```
+
+If the GPU check fails with `no kernel image` / architecture mismatch:
+
+```bash
+bash /workspace/runpod-kit/setup/install-torch.sh
 ```
 
 To redo restore on the current pod:
@@ -113,10 +121,18 @@ The volume (code, `miniconda3`, secrets) is shared. Only the **machine** changes
 | Edit / git / debug CPU | CPU pod, same volume |
 | Train / CUDA | GPU pod sized to the job, same volume |
 
-PyTorch `2.6.0+cu124` (example) is a **CUDA wheel** stored in the env. Changing
-GPU *model* (Ada / Ampere / Hopper) usually does **not** need a reinstall.
-What matters is the **NVIDIA driver** on the pod (typically CUDA 12.4+). A CPU
-pod simply has `cuda False`.
+PyTorch lives in `myenv` on the volume (one wheel, every pod). The current pin
+is **`2.11.0+cu128`**: that build includes Ampere / Ada / Hopper **and**
+Blackwell (`sm_120`). Changing GPU *model* inside that range does **not** need
+a reinstall. What still matters:
+
+- The **NVIDIA driver** on the pod (CUDA 12.8+ for this wheel; this is typical
+  on current RunPod GPU images).
+- A **new architecture** beyond the wheel (future `sm_13x`, or an old `cu124`
+  wheel on Blackwell) → `check-pod.sh` fails; run `setup/install-torch.sh`.
+
+A CPU pod simply has `cuda False`. Do not auto-install torch from bootstrap
+(several GB on NFS).
 
 Terminate vs stop: a **new** GPU size is a new pod. `tmux`/`screen` jobs do not
 survive terminate. Keep the GPU pod alive until the run finishes; detach tmux
@@ -129,8 +145,9 @@ if you disconnect SSH.
 | `setup/bootstrap.sh` | `source /workspace/bootstrap.sh`: restore + env on `PATH` |
 | `setup/post_start.sh` | copy secrets into `$HOME`, apt install tmux/screen |
 | `setup/runpod-start-wrapper.sh` | optional container CMD |
-| `setup/check-pod.sh` | CPU/GPU sanity |
+| `setup/check-pod.sh` | CPU/GPU sanity, including GPU arch vs torch wheel |
 | `setup/check-gpu.sh` | `check-pod.sh --require-gpu` |
+| `setup/install-torch.sh` | (re)install the volume CUDA torch wheel (`cu128`) |
 | `setup/save-gh-auth.sh` | persist `gh` login onto the volume |
 | `setup/save-conda-home.sh` | persist `~/.conda` onto the volume |
 | `setup/install-gh.sh` | download `gh` into `/workspace/.local/bin` |
@@ -143,7 +160,7 @@ if you disconnect SSH.
 | `RUNPOD_CONDA_ENV` | `myenv` | conda env name under `miniconda3/envs/` |
 | `RUNPOD_CONDA_ACTIVATE` | `0` | `1` = full `conda activate` (~30s on NFS). Default only prepends `myenv/bin` to `PATH`. |
 | `RUNPOD_KIT_FORCE` | `0` | `1` = re-run restore even if this pod already did |
-| `RUNPOD_TORCH_PREFIX` | `2.6.0+cu124` | expected `torch.__version__` prefix in `check-pod.sh` |
+| `RUNPOD_TORCH_PREFIX` | `2.11.0+cu128` | expected `torch.__version__` prefix in `check-pod.sh` |
 
 ## Why `source` and why locale warnings
 
