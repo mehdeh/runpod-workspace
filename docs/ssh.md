@@ -4,7 +4,7 @@ There are two separate SSH directions. Do not confuse them.
 
 ## A. Laptop -> RunPod Pod
 
-This connection is for opening a terminal on the Pod. It uses the laptop's SSH key and the Pod endpoint shown in RunPod.
+This connection is for opening a terminal on the Pod. RunPod injects the SSH public keys registered in the RunPod account into the Pod's authorized_keys when SSH is enabled. This is independent of the GitHub key stored under /workspace/.secrets.
 
 On the laptop, add a host alias to `~/.ssh/config` (replace the values with the current Pod details from RunPod):
 
@@ -25,6 +25,21 @@ Then:
 ssh phd-runpod
 ```
 
+For the RunPod proxy endpoint, the alias has this form (replace username with the exact command shown for the current Pod):
+
+```sshconfig
+Host phd-runpod
+  HostName ssh.runpod.io
+  User <POD_ID_AND_PROXY_SUFFIX>
+  Port 22
+  IdentityFile ~/.ssh/id_ed25519-runpod
+  IdentitiesOnly yes
+  ServerAliveInterval 30
+  ServerAliveCountMax 3
+```
+
+To verify that the laptop key matches a key installed in the Pod, compare the output of `ssh-keygen -lf ~/.ssh/<laptop-key>.pub` on the laptop with `ssh-keygen -lf /root/.ssh/authorized_keys` on the Pod. Never copy the laptop private key to the volume.
+
 For RunPod proxy SSH, use the exact `ssh <pod-id>-<suffix>@ssh.runpod.io` command displayed by RunPod instead; the proxy hostname and username differ from direct SSH. The direct host/port or proxy command can change when the Pod is recreated. Refresh this alias when needed.
 
 On Windows, ensure the key is loaded in the Windows OpenSSH agent or use the appropriate absolute key path. Do not copy a private laptop key onto the Network Volume.
@@ -40,9 +55,7 @@ This connection enables `git clone/pull` of private repos. It uses a dedicated G
 
 The private key is restored to ephemeral `$HOME/.ssh` by `source /workspace/bootstrap.sh`.
 
-The public key must be registered either:
-- as a **Deploy Key** on the private `amirhme2025/phd-intrinsic-dimension` repository (read-only is sufficient for pull), or
-- as an SSH key on the GitHub account that has access to that private repository.
+The public key must be registered as an SSH key on a GitHub account that has access to the private repository. A Deploy Key is a different, repository-scoped mechanism.
 
 Test:
 
@@ -57,7 +70,7 @@ If `git ls-remote` says repository not found/permission denied, verify that the 
 cat /workspace/.secrets/ssh/phd_intrinsic_dimension.pub
 ```
 
-A key added to the GitHub account's SSH keys is not the same thing as a Deploy Key, and a Deploy Key is repository-scoped.
+Do not reuse the laptop-to-Pod SSH key for Pod-to-GitHub unless there is a deliberate security reason.
 
 ## Security
 
