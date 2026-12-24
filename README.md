@@ -23,8 +23,6 @@ Keep code and venv on Network Volume for now. Do not add local-Pod staging unles
   tools/                       # uv and optional tools
   venvs/phd-id/                 # uv-managed RunPod environment
   repos/phd-intrinsic-dimension/
-  datasets/
-  checkpoints/
   artifacts/
   logs/
 ```
