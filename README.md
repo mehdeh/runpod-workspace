@@ -66,7 +66,7 @@ Update project code after laptop changes with `git pull --ff-only`.
 
 Choose a PyTorch Template before creating a GPU Pod. The Template determines Torch and CUDA runtime. The host GPU/driver must also be compatible. Do not assume every Template works with every GPU.
 
-Current known baseline: PyTorch 2.8.0 + CUDA 12.8 (cu128), subject to host availability and GPU architecture. Check actual versions and run a tiny CUDA operation before a long job:
+Do not pin a single Torch/CUDA version for all Pods. A CPU Pod may use a different Template from a GPU Pod. In our smoke tests, the CPU Template exposed PyTorch 2.8.0+cu128, while the tested RTX PRO 4000 Blackwell Template exposed PyTorch 2.15.0+cu132. These are observations, not universal defaults. Always check the actual versions and run a tiny CUDA operation before a long job:
 
 ```bash
 python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
