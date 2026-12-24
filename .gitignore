@@ -4,3 +4,9 @@
 .env
 .env.*
 !.env.example
+.secrets/
+.local/
+tools/uv
+tools/uvx
+venvs/
+*.log
