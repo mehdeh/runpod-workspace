@@ -23,13 +23,13 @@ fi
 mkdir -p "$HOME/.ssh" "$HOME/.config" "$HOME/.runpod-kit"
 chmod 700 "$HOME/.ssh" 2>/dev/null || true
 
-# Keep RunPod's authorized_keys (incoming SSH). Copy GitHub identity to ~/.ssh
-# because Network Volume files often stay mode 0666 and OpenSSH rejects them.
-if [ -f "$SECRETS/ssh/id_ed25519" ]; then
-  cp -f "$SECRETS/ssh/id_ed25519" "$HOME/.ssh/id_ed25519"
-  cp -f "$SECRETS/ssh/id_ed25519.pub" "$HOME/.ssh/id_ed25519.pub" 2>/dev/null || true
-  chmod 600 "$HOME/.ssh/id_ed25519" 2>/dev/null || true
-  chmod 644 "$HOME/.ssh/id_ed25519.pub" 2>/dev/null || true
+# Keep RunPod's authorized_keys (incoming SSH) untouched. Restore only the
+# dedicated Pod -> GitHub identity from Network Volume into ephemeral HOME.
+if [ -f "$SECRETS/ssh/phd_intrinsic_dimension" ]; then
+  install -m 600 "$SECRETS/ssh/phd_intrinsic_dimension" "$HOME/.ssh/phd_intrinsic_dimension"
+  if [ -f "$SECRETS/ssh/phd_intrinsic_dimension.pub" ]; then
+    install -m 644 "$SECRETS/ssh/phd_intrinsic_dimension.pub" "$HOME/.ssh/phd_intrinsic_dimension.pub"
+  fi
 fi
 
 if [ -f "$SECRETS/ssh/config" ]; then
