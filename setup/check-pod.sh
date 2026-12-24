@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the shared uv env and Template-provided torch on CPU/GPU Pods.
+# Validate shared uv venv and the selected Template's torch on CPU/GPU Pods.
 set -euo pipefail
 WS="${WORKSPACE_ROOT:-/workspace}"
 PY="$WS/venvs/phd-id/bin/python"
