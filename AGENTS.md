@@ -1,44 +1,45 @@
 # AGENTS.md — RunPod workspace kit
 
-This repository is the generic RunPod bootstrap kit. User project repositories live under `/workspace/repos/`.
+This is the generic RunPod bootstrap kit. User projects live under `/workspace/repos/`.
 
 ## Environment separation
 
-- Laptop development environment uses **Conda**. Do not change it based on this kit.
-- RunPod environment uses **uv + venv**, stored on the Network Volume under `/workspace/venvs/phd-id`.
-- RunPod venv is created with `--system-site-packages` to reuse PyTorch from the selected RunPod Template.
-- PyTorch/CUDA is controlled by the RunPod Template, not by project dependency sync. Never let `uv sync` or `uv pip install` replace Torch/torchvision/torchaudio in the shared environment.
-- If a dependency change requires a different Torch/CUDA build, first choose and validate a matching Template/GPU combination; do not mutate the shared wheel blindly.
+- Laptop development environment uses **Conda**. Do not replace it with uv.
+- RunPod uses **uv + venv** at `/workspace/venvs/phd-id`.
+- The RunPod venv is created with `--system-site-packages` to reuse PyTorch/CUDA supplied by the selected RunPod Template.
+- Do not assume Conda exists on RunPod or uv exists on the laptop.
+- PyTorch is owned by the Template. Never let project dependency sync replace or upgrade Torch/torchvision/torchaudio in the shared venv.
+- If a Torch/CUDA mismatch occurs, select a compatible Template/GPU; do not mutate the shared wheel blindly.
 
 ## Required operating rules
 
-- Use `source /workspace/bootstrap.sh` in interactive shells; do not execute it as a child process if activation must persist.
-- Keep code, venv, selected checkpoints/data and artifacts on the Network Volume for now. Do not add local-Pod staging unless explicitly requested later.
-- Project code is developed on the laptop, pushed to GitHub, then updated on RunPod using `git pull --ff-only`.
-- Never commit secrets, keys, credentials, datasets, model checkpoints or large experiment outputs.
-- Use one repo working tree per concurrent Pod; do not let multiple Pods write to the same Git working tree simultaneously.
+- Use `source /workspace/bootstrap.sh` in interactive shells.
+- Keep code, venv, selected data/checkpoints and artifacts on Network Volume for now. Do not add automatic local-Pod staging.
+- Source changes flow laptop -> GitHub push -> RunPod `git pull --ff-only`.
+- Never commit secrets, credentials, keys, datasets, checkpoints or experiment output.
+- Use one working tree per concurrent Pod.
 
 ## Cost policy — MUST FOLLOW
 
-- For CPU Pods, choose the lowest-priced currently available CPU flavor that meets required vCPU/RAM and data-center constraints.
-- For GPU Pods, choose the lowest-priced currently available GPU satisfying required VRAM, architecture, CUDA/driver and measured performance requirements.
-- Only escalate to higher compute when a lower-priced option cannot meet memory/runtime requirements. Compare prices among candidates at the time of deployment.
-- Do not create unnecessary concurrent Pods.
-- When the requested run/tests finish, verify there are no active jobs and outputs are safely stored on Network Volume, then **stop the Pod**. Do not leave it running for user convenience unless the user explicitly asks.
-- Do not terminate if there is unsaved data or an active job.
+- CPU Pod: lowest currently available price that meets required vCPU/RAM/data-center needs.
+- GPU Pod: lowest currently available price that meets VRAM, compute capability, driver/CUDA and measured performance needs.
+- Escalate only when lower-priced compute cannot satisfy requirements. Compare prices among sufficient candidates at deployment time.
+- Avoid unnecessary concurrent Pods.
+- When requested work/tests finish, confirm no active jobs and ensure outputs are persisted, then **stop the Pod** unless the user explicitly asks otherwise.
+- Never stop a Pod with active work or unsaved output.
 
-## Before every GPU run
+## Before each GPU run
 
-1. Read the selected Pod's actual GPU and driver details.
-2. Verify the Template's Torch and CUDA versions.
+1. Check actual GPU and driver.
+2. Confirm Template Torch and CUDA versions.
 3. Run `setup/check-pod.sh --require-gpu`.
 4. Run a small CUDA smoke test.
-5. Record Pod/GPU/Template/Torch/CUDA, Git commit and config in the run manifest.
+5. Record commit SHA, config, Pod/GPU, Python/Torch/CUDA versions and output location.
 
 ## Do not
 
-- Assume CPU Pods have CUDA. CUDA unavailable on CPU is expected.
-- Automatically reinstall/upgrade/downgrade PyTorch in a shared persistent venv.
-- Start expensive GPUs without checking cheaper candidates and availability.
-- Leave Pods running after work is complete.
-- Place project-specific experiment logic in this generic kit.
+- Assume CPU Pods have CUDA.
+- Install/upgrade/downgrade Torch in the shared venv.
+- Launch expensive GPUs without checking cheaper suitable candidates and current availability.
+- Leave Pods running after work completes.
+- Put project experiment logic in this generic kit.
