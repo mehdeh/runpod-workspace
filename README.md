@@ -6,15 +6,13 @@ The laptop remains the development/source-of-truth machine. Project code is push
 
 ## Runtime model
 
-This kit supports two distinct environments:
+- **Laptop:** Conda (for example, environment `myenv`). Do not change this workflow.
+- **RunPod:** `uv` + venv on the Network Volume. The venv is shared by CPU/GPU Pods attached to the same volume.
+- **PyTorch/CUDA:** inherited from the selected RunPod PyTorch Template. The uv venv uses `--system-site-packages` to see the Template's packages without reinstalling CUDA wheels.
 
-- **Laptop:** Conda (for example, environment `myenv`). Do not modify or replace the laptop Conda workflow.
-- **RunPod:** `uv` + venv on the Network Volume. The venv is shared by CPU/GPU Pods attached to that same volume.
-- **PyTorch/CUDA:** inherited from a compatible RunPod PyTorch template. The project venv is created with `--system-site-packages` so it can see the template's PyTorch install without reinstalling multi-GB CUDA wheels.
+Keep code and venv on Network Volume for now. Do not add local-Pod staging unless explicitly requested after performance measurements.
 
-The shared venv approach is intentionally simple and keeps code and packages on Network Volume. If filesystem latency becomes a bottleneck, revisit local Pod staging later; do not add automatic copy/staging now.
-
-## Suggested volume layout
+## Volume layout
 
 ```text
 /workspace/
@@ -22,8 +20,8 @@ The shared venv approach is intentionally simple and keeps code and packages on 
   bootstrap.sh -> runpod-kit/setup/bootstrap.sh
   .secrets/                    # private; never commit
     ssh/...
-  tools/                       # uv, optional gh
-  venvs/phd-id/                # uv-managed RunPod environment
+  tools/                       # uv and optional tools
+  venvs/phd-id/                 # uv-managed RunPod environment
   repos/phd-intrinsic-dimension/
   datasets/
   checkpoints/
@@ -31,20 +29,20 @@ The shared venv approach is intentionally simple and keeps code and packages on 
   logs/
 ```
 
-`$HOME` and the Pod container disk are ephemeral. A Network Volume persists across Pod stop/terminate; the Python environment and project artifacts under it persist too.
+`$HOME` and Pod container disk are ephemeral. Network Volume contents persist across Pod stop/terminate.
 
-## One-time setup on a new Network Volume
+## One-time setup
 
-1. Create/attach a Network Volume at `/workspace`.
+1. Attach Network Volume at `/workspace`.
 2. Clone this kit to `/workspace/runpod-kit`.
-3. Create the private `/workspace/.secrets` directory and provision SSH keys as described in `docs/ssh.md`.
-4. Install uv and create the RunPod environment:
+3. Create private `/workspace/.secrets` and provision the Pod-to-GitHub SSH key; see `docs/ssh.md`.
+4. Run on a CPU or GPU Pod based on a PyTorch Template:
 
    ```bash
    bash /workspace/runpod-kit/setup/install-uv-env.sh
    ```
 
-5. Add the project repo (private repositories require an SSH key or authenticated HTTPS):
+5. Clone the private project repository after GitHub SSH access is confirmed:
 
    ```bash
    git clone git@github.com:amirhme2025/phd-intrinsic-dimension.git /workspace/repos/phd-intrinsic-dimension
@@ -52,48 +50,42 @@ The shared venv approach is intentionally simple and keeps code and packages on 
 
 6. Link `/workspace/bootstrap.sh` to `/workspace/runpod-kit/setup/bootstrap.sh`.
 
-## Every new Pod / shell
-
-Use the wrapper as a Pod start command only when the selected image has a compatible `/start.sh`. Otherwise keep the Template's default command and run:
+## Each new Pod / terminal
 
 ```bash
 source /workspace/bootstrap.sh
 ```
 
-Use `source`, not `bash`, when you want PATH and venv activation to affect the current terminal.
+Use `source`, not `bash`, to activate the venv in the current shell.
 
-The bootstrap:
-- restores SSH identity/configuration from `/workspace/.secrets` into ephemeral `$HOME/.ssh`;
-- sets PATH to the persistent tools and venv;
-- activates the RunPod uv environment;
-- does not install packages or replace PyTorch automatically.
+The bootstrap restores SSH identity/config to ephemeral `$HOME`, adds persistent uv/venv paths, and activates the RunPod venv. It does not install dependencies or replace PyTorch.
 
-The project repository should be updated with `git pull --ff-only` after laptop changes have been pushed.
+Update project code after laptop changes with `git pull --ff-only`.
 
 ## PyTorch Template and CUDA compatibility
 
-Choose a PyTorch Template before creating a GPU Pod. The template defines the PyTorch wheel and CUDA runtime. GPU hosts also have a driver/CUDA compatibility constraint. Do not assume that every template works with every GPU.
+Choose a PyTorch Template before creating a GPU Pod. The Template determines Torch and CUDA runtime. The host GPU/driver must also be compatible. Do not assume every Template works with every GPU.
 
-Recommended current baseline for this workspace is a template with **PyTorch 2.8.0 + CUDA 12.8 (cu128)** when the selected GPU host supports it. A newer GPU architecture may require a newer wheel/template. Before a costly run:
+Do not pin a single Torch/CUDA version for all Pods. A CPU Pod may use a different Template from a GPU Pod. In our smoke tests, the CPU Template exposed PyTorch 2.8.0+cu128, while the tested RTX PRO 4000 Blackwell Template exposed PyTorch 2.15.0+cu132. These are observations, not universal defaults. Always check the actual versions and run a tiny CUDA operation before a long job:
 
-1. Inspect the selected Pod's actual `torch.__version__`, `torch.version.cuda`, and `nvidia-smi`.
-2. Run `bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu`.
-3. Do a tiny CUDA tensor/matmul test before the actual job.
+```bash
+python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+nvidia-smi
+bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu
+```
 
-Do not install a different Torch wheel into the shared uv venv to repair a mismatch: Torch belongs to the Pod Template. Select a suitable Template/GPU combination instead. The check script must never upgrade/downgrade Torch automatically.
+Do not install another Torch wheel into the shared venv to fix a mismatch. Select a compatible Template/GPU combination instead.
 
-## Cost and lifecycle policy for agents/operators
+## Cost and lifecycle policy — MUST FOLLOW
 
-- Select the **cheapest available** CPU Pod that satisfies the requested CPU/RAM/storage requirements.
-- Select the **cheapest available GPU** that satisfies required VRAM, compute capability, driver/CUDA and runtime requirements.
-- Escalate to a stronger GPU only when measured memory/runtime requirements justify it; among suitable options, choose the lower price.
-- Compare current availability and price for the intended Pod product and data center at creation time. Do not rely on a stale hard-coded GPU price.
-- RunPod compute is billable while a Pod is running. After the requested commands/tests finish and outputs are safely written to Network Volume, **stop the Pod** unless the user explicitly asks to leave it running.
-- Do not terminate a Pod that has un-synced output or a running job.
-- Before stopping, check process/job state and confirm output paths on Network Volume.
-- Do not start multiple GPU Pods for convenience. Start extra Pods only when explicitly requested and useful; stop them after tests.
+- Select the cheapest currently available CPU Pod that satisfies required CPU/RAM and data-center constraints.
+- Select the cheapest currently available GPU satisfying required VRAM, architecture, CUDA/driver and runtime requirements.
+- Escalate compute only when a lower-priced option cannot meet memory/runtime requirements; among sufficient candidates, choose the cheaper one.
+- Compare current availability and pricing for the actual Pod product and data center; never rely on hard-coded stale prices.
+- After requested work finishes, verify no jobs remain and outputs are on Network Volume, then **stop the Pod** unless the user explicitly asks to keep it running.
+- Do not stop/terminate while jobs are active or outputs are unsaved. Do not create unnecessary concurrent Pods.
 
-## CPU and GPU checks
+## CPU / GPU checks
 
 ```bash
 source /workspace/bootstrap.sh
@@ -101,21 +93,19 @@ bash /workspace/runpod-kit/setup/check-pod.sh
 bash /workspace/runpod-kit/setup/check-pod.sh --require-gpu
 ```
 
-On CPU Pods, `torch.cuda.is_available() == False` is expected. A CPU Pod can prepare the environment and run lightweight CPU tests; it cannot validate CUDA kernels.
+CUDA unavailable on CPU Pods is expected.
 
 ## SSH
 
-Laptop-to-Pod SSH is separate from Pod-to-GitHub SSH. Configure the laptop's `~/.ssh/config` with the current Pod's SSH endpoint from RunPod UI/API. See `docs/ssh.md`.
+Laptop-to-Pod SSH is separate from Pod-to-GitHub SSH. See `docs/ssh.md`. Update the laptop SSH alias when a Pod is recreated because its public endpoint may change. Never copy laptop private keys to Network Volume.
 
-A Pod's public TCP host/port can change when the Pod is recreated. Update the laptop alias when this happens. Never commit private keys or RunPod access credentials.
+## Startup wrapper
 
-## RunPod start wrapper
+`setup/runpod-start-wrapper.sh` is optional and only for images with a compatible `/start.sh`. Keep the Template's default command otherwise. Interactive shells still use `source /workspace/bootstrap.sh`.
 
-`setup/runpod-start-wrapper.sh` is optional and should be used only for official RunPod images whose default startup script is `/start.sh`. It calls `post_start.sh` and then hands off to `/start.sh`. It is not a replacement for `source /workspace/bootstrap.sh` in an interactive shell; the latter activates the venv in the current shell.
+## Docs
 
-## Documentation
-
-- `docs/ssh.md`: laptop-to-Pod SSH and Pod-to-GitHub SSH.
-- `docs/project-agent-policy.md`: instructions to place in project `AGENTS.md` so coding agents know the laptop Conda / RunPod uv split.
-- `setup/install-uv-env.sh`: installs uv-managed environment to the Network Volume.
+- `docs/ssh.md`: laptop-to-Pod and Pod-to-GitHub SSH.
+- `docs/project-agent-policy.md`: Conda laptop / uv RunPod policy for project agents.
+- `setup/install-uv-env.sh`: install uv and create persistent RunPod venv.
 - `setup/bootstrap.sh`: sourceable shell bootstrap.

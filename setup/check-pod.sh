@@ -12,9 +12,9 @@
 set -euo pipefail
 
 WS="${WORKSPACE_ROOT:-/workspace}"
-CONDA_ENV_NAME="${RUNPOD_CONDA_ENV:-myenv}"
-MYENV_PY="$WS/miniconda3/envs/$CONDA_ENV_NAME/bin/python"
-EXPECTED_TORCH_PREFIX="${RUNPOD_TORCH_PREFIX:-2.11.0+cu128}"
+VENV="$WS/venvs/phd-id"
+PY="$VENV/bin/python"
+EXPECTED_TORCH_PREFIX="${RUNPOD_TORCH_PREFIX:-}"
 
 require_gpu=0
 quick=0
@@ -61,16 +61,16 @@ if [ "$require_gpu" -eq 1 ] && [ "$gpu_present" -eq 0 ]; then
   fail "this check was run with --require-gpu but no GPU is visible"
 fi
 
-if [ ! -x "$MYENV_PY" ]; then
-  fail "$CONDA_ENV_NAME python not found at $MYENV_PY (source bootstrap or create the env on the volume)"
+if [ ! -x "$PY" ]; then
+  fail "uv Python not found at $PY (run setup/install-uv-env.sh)"
   echo ""
   echo "result: FAIL ($failures issue(s))"
   exit 1
 fi
 
 echo ""
-echo "-- $CONDA_ENV_NAME / Python --"
-"$MYENV_PY" -c 'import sys; print("python:", sys.version.split()[0])'
+echo "-- uv venv / Python --"
+"$PY" -c 'import sys; print("python:", sys.version.split()[0])'
 
 if [ "$quick" -eq 1 ]; then
   echo "torch: skipped (--quick)"
@@ -84,19 +84,19 @@ if [ "$quick" -eq 1 ]; then
 fi
 
 echo ""
-echo "-- $CONDA_ENV_NAME / PyTorch --"
+echo "-- Template-provided PyTorch --"
 echo "(importing torch from a network volume can take ~30–60s)"
 export REQUIRE_GPU="$require_gpu"
 export GPU_PRESENT="$gpu_present"
 export EXPECTED_TORCH_PREFIX
 set +e
-"$MYENV_PY" << 'PY'
+"$PY" << 'PY'
 import os
 import sys
 
 require_gpu = os.environ.get("REQUIRE_GPU") == "1"
 gpu_present = os.environ.get("GPU_PRESENT") == "1"
-expected = os.environ.get("EXPECTED_TORCH_PREFIX", "2.11.0+cu128")
+expected = os.environ.get("EXPECTED_TORCH_PREFIX", "")
 
 try:
     import torch
@@ -148,13 +148,13 @@ def mismatch_hint(cap):
     sm = f"sm_{major}{minor}"
     lines = [
         f"error: GPU {sm} is not in this torch wheel's arch list.",
-        "The volume conda env is shared across pods; the live GPU must match the wheel.",
+        "The uv venv inherits PyTorch from the current Pod Template; select a Template compatible with this GPU.",
     ]
     if major >= 12:
         lines.append(
-            "Blackwell (RTX 50 / RTX PRO, sm_12x) needs CUDA 12.8+ kernels (cu128/cu130), not cu124."
+            "Blackwell (sm_12x) requires a PyTorch wheel with matching kernels; verify the selected Template supports this architecture."
         )
-    lines.append("Fix: bash /workspace/runpod-kit/setup/install-torch.sh")
+    lines.append("Fix: stop this Pod and select a compatible PyTorch Template; do not install Torch into the shared uv venv.")
     return "\n".join(lines)
 
 if require_gpu or gpu_present:
