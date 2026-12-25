@@ -7,7 +7,7 @@ VENV="$WS/venvs/phd-id"
 PYTHON_VERSION="${RUNPOD_PYTHON_VERSION:-3.12}"
 
 [ -d "$WS" ] || { echo "error: $WS is not mounted" >&2; exit 1; }
-mkdir -p "$WS/tools" "$WS/venvs" "$WS/repos" "$WS/datasets" "$WS/checkpoints" "$WS/artifacts" "$WS/logs" "$WS/.secrets"
+mkdir -p "$WS/tools" "$WS/venvs" "$WS/repos" "$WS/artifacts" "$WS/logs" "$WS/.secrets"
 chmod 700 "$WS/.secrets"
 
 if [ ! -x "$UV_BIN" ]; then
